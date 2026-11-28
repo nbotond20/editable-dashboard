@@ -67,6 +67,26 @@ export interface HumanFeedback {
   timestamp: string | null;
 }
 
+export type OracleVerdict =
+  | "match"            // oracle deterministic, engine matches
+  | "bug"              // oracle deterministic, engine differs
+  | "noop-correct"     // oracle says noop, engine unchanged
+  | "noop-violated"    // oracle says noop, engine changed
+  | "ambiguous";       // oracle cannot decide — LLM needed
+
+export interface OracleStepResult {
+  verdict: OracleVerdict;
+  reason: string;
+  oracleExpected?: Grid;
+  diff?: string[];
+}
+
+export interface LlmTriageResult {
+  answer: "yes" | "no" | "unsure";
+  rule: string | null;
+  rationale: string;
+}
+
 export interface PersistedScenario extends Omit<GeneratedScenario, "actions"> {
   steps: PersistedStep[];
   initialGrid: Grid;
@@ -80,6 +100,8 @@ export interface PersistedScenario extends Omit<GeneratedScenario, "actions"> {
   aiReasoning: string | null;
   suspiciousSteps: number[];
   perStep?: PerStepResult[];
+  oracleResult?: OracleStepResult[];
+  llmTriage?: (LlmTriageResult | null)[];
   invariantResult: "pass" | "fail" | null;
   invariantErrors: string[];
   humanFeedback: HumanFeedback | null;
@@ -284,5 +306,7 @@ export function saveRecordedScenario(
     invariantResult: null,
     invariantErrors: [],
     humanFeedback: null,
+    oracleResult: undefined,
+    llmTriage: undefined,
   };
 }

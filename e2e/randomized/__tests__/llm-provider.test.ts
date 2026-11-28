@@ -6,19 +6,19 @@ describe("parseEvaluationResponse", () => {
     const response = JSON.stringify({
       perStep: [
         {
-          intent: "swap a and b",
-          prediction: [["b", "a"]],
-          differences: [],
-          invariants: "all pass",
+          ruleApplied: "swap",
+          checks: { widgetsPreserved: true, colSpansPreserved: true, sourceAtExpectedPosition: true, noOpJustified: null },
+          engineCorrect: true,
           confidence: 95,
+          reasoning: "swap a,b matches rule",
           proposal: null,
         },
         {
-          intent: "dragToColumn(c, col=1)",
-          prediction: [["a", "c"]],
-          differences: ["row 0 col 1: predicted c, engine null"],
-          invariants: "all pass",
+          ruleApplied: "dragToColumn",
+          checks: { widgetsPreserved: true, colSpansPreserved: true, sourceAtExpectedPosition: false, noOpJustified: null },
+          engineCorrect: false,
           confidence: 30,
+          reasoning: "c not at col 1",
           proposal: [["a", "c"]],
         },
       ],
@@ -29,23 +29,23 @@ describe("parseEvaluationResponse", () => {
     expect(result.perStep).toHaveLength(2);
     expect(result.perStep[0].confidence).toBe(95);
     expect(result.perStep[1].proposal).toEqual([["a", "c"]]);
-
-    expect(result.confidence).toBe(30);
+    // weighted: 0.7*30 + 0.3*((95+30)/2) = 21 + 18.75 = 39.75 → 40
+    expect(result.confidence).toBe(40);
     expect(result.suspiciousSteps).toEqual([1]);
     expect(result.proposedLayouts).toEqual({ 1: [["a", "c"]] });
-    expect(result.reasoning).toContain("swap a and b");
-    expect(result.reasoning).toContain("dragToColumn(c, col=1)");
+    expect(result.reasoning).toContain("swap");
+    expect(result.reasoning).toContain("dragToColumn");
   });
 
   it("treats null proposals as 'no proposal'", () => {
     const response = JSON.stringify({
       perStep: [
         {
-          intent: "no-op expected",
-          prediction: [["a"]],
-          differences: [],
-          invariants: "all pass",
+          ruleApplied: "noop",
+          checks: { widgetsPreserved: true, colSpansPreserved: true, sourceAtExpectedPosition: true, noOpJustified: true },
+          engineCorrect: true,
           confidence: 50,
+          reasoning: "no-op clause applies",
           proposal: null,
         },
       ],
@@ -60,11 +60,11 @@ describe("parseEvaluationResponse", () => {
   it("handles markdown-fenced JSON", () => {
     const response = "```json\n" + JSON.stringify({
       perStep: [{
-        intent: "x",
-        prediction: null,
-        differences: null,
-        invariants: "all pass",
+        ruleApplied: "swap",
+        checks: { widgetsPreserved: true, colSpansPreserved: true, sourceAtExpectedPosition: true, noOpJustified: null },
+        engineCorrect: true,
         confidence: 80,
+        reasoning: "x",
         proposal: null,
       }],
     }) + "\n```";
@@ -86,14 +86,29 @@ describe("parseEvaluationResponse", () => {
   it("clamps per-step confidence to 0-100", () => {
     const response = JSON.stringify({
       perStep: [
-        { intent: "x", prediction: null, differences: null, invariants: "x", confidence: 150, proposal: null },
-        { intent: "y", prediction: null, differences: null, invariants: "y", confidence: -10, proposal: null },
+        {
+          ruleApplied: "swap",
+          checks: { widgetsPreserved: true, colSpansPreserved: true, sourceAtExpectedPosition: true, noOpJustified: null },
+          engineCorrect: true,
+          confidence: 150,
+          reasoning: "x",
+          proposal: null,
+        },
+        {
+          ruleApplied: "swap",
+          checks: { widgetsPreserved: true, colSpansPreserved: true, sourceAtExpectedPosition: true, noOpJustified: null },
+          engineCorrect: true,
+          confidence: -10,
+          reasoning: "y",
+          proposal: null,
+        },
       ],
     });
 
     const result = parseEvaluationResponse(response);
     expect(result.perStep[0].confidence).toBe(100);
     expect(result.perStep[1].confidence).toBe(0);
-    expect(result.confidence).toBe(0);
+    // weighted: 0.7*0 + 0.3*((100+0)/2) = 0 + 15 = 15
+    expect(result.confidence).toBe(15);
   });
 });

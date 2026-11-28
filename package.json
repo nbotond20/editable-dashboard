@@ -39,7 +39,8 @@
     "test:e2e:debug": "playwright test --debug",
     "prepublishOnly": "npm run build:lib",
     "review": "node e2e/randomized/review-server.mjs & sleep 1 && open http://localhost:3334",
-    "test:e2e:evaluate": "export $(grep -v '^#' .env | grep -v '^$' | xargs) && npx tsx e2e/randomized/evaluate.ts"
+    "test:e2e:evaluate": "export $(grep -v '^#' .env | grep -v '^$' | xargs) && npx tsx e2e/randomized/evaluate.ts",
+    "compile-feedback": "export $(grep -v '^#' .env | grep -v '^$' | xargs) && npx tsx e2e/randomized/compile-feedback.ts"
   },
   "keywords": [
     "react",

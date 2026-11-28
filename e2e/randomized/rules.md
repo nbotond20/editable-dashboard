@@ -20,16 +20,19 @@ The engine prioritizes PREDICTABLE response to user actions over best-effort "fi
 
 ## Grid Format
 
-- 2D array: rows × columns
-- Each cell = widget ID (lowercase letter) OR null (empty, shown as `.`)
-- Multi-column widgets repeat their ID in consecutive cells of the same row
-- ColSpan of widget = count of consecutive cells it occupies in a row
+Grids in this document use:
+- Uppercase letters for widget IDs (`A`, `B`, ...)
+- `x` for empty cells
+- Spaces between cells in a row
+- Multi-column widgets repeat their letter (`A A` = colSpan 2)
+- Each line is one row
 
-Example: a 3-col grid with widget `a` spanning 2 cols and widget `b` spanning 1:
+Example: a 3-col grid with widget A spanning 2 cols and widget B spanning 1:
 ```
-a a b
+A A B
 ```
-= `[["a", "a", "b"]]`
+
+In JSON output you produce, use lowercase IDs and `null` for empty: `[["a", "a", "b"]]`.
 
 ## Global Invariants (MUST hold for every valid result)
 
@@ -52,15 +55,15 @@ Source and target exchange positions. Other widgets shift only as needed to make
 Example (2-col):
 ```
 Before:          After swap(a, d):
-a b              d b
-c d              c a
+A B              D B
+C D              C A
 ```
 
 Example with different colSpans (3-col):
 ```
 Before:          After swap(a, c):
-a a b            c c b
-c .              a .
+A A B            C C B
+C x              A x
 ```
 Widget `a` (span 2) and `c` (span 1) swap. `a` moves to where `c` was. `c` takes `a`'s row. ColSpans are preserved.
 
@@ -79,15 +82,15 @@ Adjustment rule:
 Example (3-col, side=right):
 ```
 Before:              After autoResize(a → right of b):
-a a .                b a a
-b b .                (b at col 0 shrinks to 1, a at col 1-2 keeps span 2)
+A A x                B A A
+B B x                (b at col 0 shrinks to 1, a at col 1-2 keeps span 2)
 ```
 
 Example (3-col, side=left):
 ```
 Before:              After autoResize(a → left of b):
-a a .                a a b
-b b .                (a keeps span 2 at col 0-1, b shrinks to 1 at col 2)
+A A x                A A B
+B B x                (a keeps span 2 at col 0-1, b shrinks to 1 at col 2)
 ```
 
 Key check: source is on the specified side of target in the final row.
@@ -100,7 +103,7 @@ Source widget is placed starting at column `col`. Layout re-packs. If the target
 Example (3-col):
 ```
 Before:              After dragToColumn(b, col=2):
-a b c                a c b
+A B C                A C B
 ```
 Widget `b` moves to col 2. `c` shifts left to fill the gap.
 
@@ -112,9 +115,9 @@ Widget `b` moves to col 2. `c` shifts left to fill the gap.
 Example no-op (3-col):
 ```
 Before:              Action: dragToColumn(a, col=2)
-a a a                Result: unchanged
-b b b                (`a` has colSpan 3 — cannot start at col 2 because 2+3 > 3)
-c . .
+A A A                Result: unchanged
+B B B                (`a` has colSpan 3 — cannot start at col 2 because 2+3 > 3)
+C x x
 ```
 
 ### dragToColumnAt
@@ -125,9 +128,9 @@ Source widget moves to column `col` at the SAME ROW as the `ref` widget.
 Example (2-col):
 ```
 Before:              After dragToColumnAt(a, col=1, ref=d):
-a a                  . b
-b c                  c d
-d e                  a e    (a moved to row of d, col 1; d stays at col 0 of its row)
+A A                  x B
+B C                  C D
+D E                  A E    (a moved to row of d, col 1; d stays at col 0 of its row)
 ```
 
 **No-op cases**:
@@ -143,7 +146,7 @@ Source moves into adjacent empty space in its own row (left or right).
 Example (3-col):
 ```
 Before:              After dragToEmpty(a, right):
-a . .                . . a   (moves right as far as it can)
+A x x                x x A   (moves right as far as it can)
 ```
 
 **No-op cases**:
@@ -158,8 +161,8 @@ Source is dragged into the empty area BELOW all existing widgets, at column `col
 Example (2-col):
 ```
 Before:              After dragToEmptyCell(b, col=0):
-a b                  a .
-                     b .
+A B                  A x
+                     B x
 ```
 
 **No-op cases**:

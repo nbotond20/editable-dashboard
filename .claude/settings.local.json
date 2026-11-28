@@ -37,7 +37,21 @@
       "Bash(ollama --version)",
       "Bash(git check-ignore:*)",
       "Bash(git worktree:*)",
-      "Bash(npm install:*)"
+      "Bash(npm install:*)",
+      "Bash(cp /Users/nbotond/Desktop/projects/editable-dashboard/.worktrees/ai-eval-improvements/e2e/randomized/suite/scenarios.json /tmp/scenarios-pre-regen.json)",
+      "Bash(jq ' *)",
+      "Bash(jq '[.scenarios | keys[]]' /Users/nbotond/Desktop/projects/editable-dashboard/.worktrees/ai-eval-improvements/e2e/randomized/suite/scenarios.json)",
+      "Bash(git -C /Users/nbotond/Desktop/projects/editable-dashboard show main:e2e/randomized/suite/scenarios.json)",
+      "Bash(jq -s ' *)",
+      "Bash(pnpm --version)",
+      "Bash(tee /tmp/dev-server.log)",
+      "Bash(curl -sf http://localhost:4174 -o /dev/null)",
+      "Bash(pkill -f \"vite$\")",
+      "Bash(tee /tmp/dev-4174.log)",
+      "Bash(tee /tmp/recorder.log)",
+      "Bash(RAND_SEED=999999 timeout 60 npx playwright test --project randomized -g \"rand-999999\" --reporter=line)",
+      "Bash(RAND_SEED=999999 npx playwright test --project randomized --reporter=line)",
+      "Bash(git -C /Users/nbotond/Desktop/projects/editable-dashboard/.worktrees/docs-update status --short)"
     ]
   },
   "enableAllProjectMcpServers": true,

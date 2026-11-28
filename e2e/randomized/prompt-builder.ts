@@ -1,38 +1,15 @@
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getParsedExamples, type ParsedExample } from "./test-parser";
 import type { PersistedScenario, Grid } from "./scenario-generator";
+import { gridToNotation } from "./grid-format";
 
 const DIR = dirname(fileURLToPath(import.meta.url));
 const RULES_PATH = join(DIR, "rules.md");
-const FEEDBACK_PATH = join(DIR, "feedback-log.json");
-
-export interface FeedbackEntry {
-  hash: string;
-  aiConfidence: number;
-  aiReasoning: string;
-  humanVerdict: "disagree";
-  humanComment: string;
-  scenarioSummary: {
-    layout: string[];
-    maxColumns: number;
-    actionDo: string;
-  };
-  timestamp: string;
-}
 
 function loadRules(): string {
   return readFileSync(RULES_PATH, "utf-8");
-}
-
-function loadFeedback(): FeedbackEntry[] {
-  if (!existsSync(FEEDBACK_PATH)) return [];
-  try {
-    return JSON.parse(readFileSync(FEEDBACK_PATH, "utf-8"));
-  } catch {
-    return [];
-  }
 }
 
 function selectExamples(
@@ -41,14 +18,26 @@ function selectExamples(
 ): ParsedExample[] {
   const allExamples = getParsedExamples();
   const actionTypes = new Set<string>(scenario.steps.map(s => s.action.do));
+  const sourceColSpans = new Map<string, number>();
+  for (const w of scenario.widgets) sourceColSpans.set(w.id, w.colSpan);
 
   const scored = allExamples.map(ex => {
     let score = 0;
+    if (JSON.stringify(ex.layout) === JSON.stringify(scenario.layout)) score += 100;
+    if (actionTypes.has(ex.action.do)) score += 30;
     if (ex.maxColumns === scenario.maxColumns) score += 10;
-    if (actionTypes.has(ex.action.do)) score += 5;
-    const exWidgets = new Set(ex.layout.join(" ").replace(/x/g, "").trim().split(/\s+/)).size;
-    const scenWidgets = scenario.widgets.length;
-    if (Math.abs(exWidgets - scenWidgets) <= 1) score += 2;
+
+    const exWidgetCount = new Set(ex.layout.join(" ").replace(/x/gi, "").trim().split(/\s+/)).size;
+    const scenWidgetCount = scenario.widgets.length;
+    if (exWidgetCount === scenWidgetCount) score += 5;
+
+    for (const step of scenario.steps) {
+      if (step.action.do !== ex.action.do) continue;
+      const srcSpan = sourceColSpans.get(step.action.source);
+      const exSrcMatches = ex.layout.join(" ").toLowerCase().includes(step.action.source);
+      if (exSrcMatches && srcSpan !== undefined) score += 5;
+      if ("target" in step.action && "target" in ex.action && step.action.target === ex.action.target) score += 10;
+    }
     return { example: ex, score };
   });
 
@@ -77,21 +66,22 @@ function selectApprovedExamples(
 }
 
 function formatGrid(grid: Grid): string {
-  return grid.map(row => row.map(c => c ?? ".").join(" ")).join("\n");
+  const lines = gridToNotation(grid);
+  return lines.length === 0 ? "(empty)" : lines.join("\n");
 }
 
 function formatExample(ex: ParsedExample): string {
   return [
-    `Layout (${ex.maxColumns} columns): ${ex.layout.join(" | ")}`,
+    `Layout (${ex.maxColumns} columns): ${ex.layout.join(" / ")}`,
     `Action: ${JSON.stringify(ex.action)}`,
-    `Expected result:`,
+    `Expected:`,
     formatGrid(ex.expected),
   ].join("\n");
 }
 
 function formatScenarioExample(s: PersistedScenario): string {
-  const lines = [`Layout (${s.maxColumns} columns): ${s.layout.join(" | ")}`];
-  lines.push(`Initial grid:\n${formatGrid(s.initialGrid)}`);
+  const lines = [`Layout (${s.maxColumns} columns): ${s.layout.join(" / ")}`];
+  lines.push(`Initial:\n${formatGrid(s.initialGrid)}`);
   for (let i = 0; i < s.steps.length; i++) {
     lines.push(`Step ${i}: ${JSON.stringify(s.steps[i].action)}`);
     lines.push(`Result:\n${formatGrid(s.steps[i].expected)}`);
@@ -99,12 +89,43 @@ function formatScenarioExample(s: PersistedScenario): string {
   return lines.join("\n");
 }
 
-function formatFeedback(entries: FeedbackEntry[]): string {
-  if (entries.length === 0) return "";
-  const lines = entries.slice(-20).map(e =>
-    `- Layout (${e.scenarioSummary.maxColumns}col), action ${e.scenarioSummary.actionDo}: AI gave confidence=${e.aiConfidence}. Human disagreed: "${e.humanComment}"`
-  );
-  return "\n## Past Mistakes (study these — your previous reasoning was wrong here)\n\nApply these corrections to your evaluation. Each entry is a real case where AI was overconfident in a wrong answer.\n\n" + lines.join("\n");
+export function buildTriagePrompt(
+  scenario: PersistedScenario,
+  approvedScenarios: PersistedScenario[],
+): string {
+  const rules = loadRules();
+  const handWritten = selectExamples(scenario, 3);
+  const approved = selectApprovedExamples(scenario, approvedScenarios, 1);
+
+  const sections: string[] = [];
+  sections.push(rules);
+  if (handWritten.length > 0) {
+    sections.push("## Verified Examples\n");
+    for (const ex of handWritten) sections.push(formatExample(ex) + "\n");
+  }
+  if (approved.length > 0) {
+    sections.push("## Approved Random Scenarios\n");
+    for (const s of approved) sections.push(formatScenarioExample(s) + "\n");
+  }
+  sections.push("## Scenario\n");
+  sections.push(formatScenarioExample(scenario));
+  sections.push(`
+## Triage
+
+Is the engine result obviously correct given the rules and the verified examples? Look at each step's engine result and decide.
+
+Respond with raw JSON only:
+{
+  "answer": "yes" | "no" | "unsure",
+  "rule": "<rule name>" | null,
+  "rationale": "<one short sentence>"
+}
+
+- "yes": every step matches a verified pattern; no rule violations.
+- "no": at least one step clearly violates a rule.
+- "unsure": rule applies but you can't tell if engine got it right.
+`);
+  return sections.join("\n");
 }
 
 export function buildPrompt(
@@ -112,8 +133,7 @@ export function buildPrompt(
   approvedScenarios: PersistedScenario[],
 ): string {
   const rules = loadRules();
-  const feedback = loadFeedback();
-  const handWritten = selectExamples(scenario, 3);
+  const handWritten = selectExamples(scenario, 5);
   const approved = selectApprovedExamples(scenario, approvedScenarios, 2);
 
   const sections: string[] = [];
@@ -134,48 +154,40 @@ export function buildPrompt(
     }
   }
 
-  sections.push(formatFeedback(feedback));
-
   sections.push("## Scenario to Evaluate\n");
   sections.push(formatScenarioExample(scenario));
 
   sections.push(`
 ## Your Task
 
-You evaluate whether each step's engine result is correct. Apply the rules above. Use the principles to disambiguate edge cases.
+For EACH step, output one entry in the \`perStep\` array. Do NOT predict the grid yourself — judge the engine result with property checks.
 
-### Per-step protocol
+For each step:
 
-For EACH step, perform the following actions IN ORDER. Output one entry per step in the \`perStep\` array.
+1. **ruleApplied** — name the rule that governs this action: \`swap\`, \`autoResize\`, \`dragToColumn\`, \`dragToColumnAt\`, \`dragToEmpty\`, \`dragToEmptyCell\`, or \`noop\` (if the action's no-op case applies).
 
-**1. Intent** — state in one line what the action asks the engine to do. Reference the operation rule by name.
-   Example: "dragToColumn(b, col=1): place widget b at column 1 in row 1, preserving colSpan 1."
+2. **checks** — answer each property explicitly. Each must be a literal \`true\`, \`false\`, or a short string explanation when intentionally exempt:
+   - \`widgetsPreserved\`: same set of widget IDs before vs after.
+   - \`colSpansPreserved\`: each widget's colSpan unchanged. For autoResize and empty-row maximize, set to a string explaining which widgets legally changed (e.g. \`"autoResize: a 2→2, b 3→1"\`).
+   - \`sourceAtExpectedPosition\`: the source widget ends in the position the rule requires (cite cell coordinates in the explanation only if false).
+   - \`noOpJustified\`: \`true\` if the action's no-op clause applies AND engine grid equals before-grid; \`false\` if no-op was wrongly applied; \`null\` if the action is not a no-op.
 
-**2. Predict** — construct the predicted grid cell-by-cell by applying the rule to the BEFORE grid. Use exact widget IDs and \`null\` for empty. Pad every row to exactly \`maxColumns\` entries. If multiple valid outcomes exist OR you genuinely do not know which rule branch applies, set \`prediction: null\`.
+3. **engineCorrect** — \`true\` if all checks above are satisfied; \`false\` otherwise.
 
-**3. Differences** — compare engine result to your prediction cell-by-cell. List each differing cell as \`"row R col C: predicted X, engine Y"\`. If \`prediction\` is null, set \`differences: null\`. If they match perfectly, use \`[]\`.
+4. **confidence** — 0–100. How sure are you of \`engineCorrect\`?
+   - 90+: rules unambiguous, checks all clean, a verified example shows the same pattern.
+   - 70–89: rules unambiguous, checks clean, no exact example match.
+   - 40–69: ambiguous rule branch or partial check failure.
+   - 0–39: clear rule violation.
 
-**4. Invariants** — check engine result against the global invariants. Output one short string. Format: \`"all pass"\` or \`"fail: <invariant name>, <which widget>"\`.
+5. **reasoning** — ONE sentence. Cite the rule by name. No multi-paragraph essays.
 
-**5. Confidence (0–100)** — independent score of how likely the ENGINE result is correct, given the rules and approved examples. NOT how confident you feel in your own prediction.
-   - **90–100**: rules unambiguously dictate one outcome AND engine matches AND a verified example shows the same pattern.
-   - **70–89**: rules dictate AND engine matches, no exact example match.
-   - **40–69**: rules ambiguous OR engine partially matches (e.g., right widgets on row but wrong column).
-   - **0–39**: engine clearly violates rules or invariants.
-
-**6. Proposal** — set \`proposal\` to your predicted grid IF AND ONLY IF:
-   - your \`prediction\` in step 2 was NOT null, AND
-   - your prediction differs from the engine's grid (cell-by-cell).
-   Otherwise set \`proposal: null\`.
-
-   Confidence and proposal are INDEPENDENT. You can have low confidence in the engine result without proposing — that means "I do not know what is right either, leave for human review".
+6. **proposal** — ONLY include if \`engineCorrect=false\`. Provide the corrected grid as \`(string|null)[][]\` (lowercase IDs, null for empty). Otherwise set to \`null\`.
 
 ### Hard rules
-
-- ALWAYS work from concrete grid data: exact cells, widget IDs, colSpans, positions, gaps. No vague reasoning.
-- A no-op (engine grid unchanged) is CORRECT when the action's no-op cases apply (see rules.md). Recognize these — do not flag them as wrong.
-- "Looks plausible" is not a justification. Cite the specific rule and check.
-- Past Mistakes section above contains real cases where the AI was overconfident in a wrong answer. Apply those lessons.
+- A no-op (engine grid equal to before-grid) is CORRECT when the rule's no-op clause applies. Recognize these — set \`ruleApplied: "noop"\` and \`noOpJustified: true\`.
+- "Looks plausible" is not justification. Cite a rule.
+- Do not output multi-paragraph reasoning. One sentence per step.
 
 ### Response format
 
@@ -184,17 +196,20 @@ Respond with ONLY a raw JSON object. No markdown, no code fences, no prose outsi
 {
   "perStep": [
     {
-      "intent": "<one line>",
-      "prediction": [["a", null, "b"], ...] | null,
-      "differences": ["row 0 col 1: predicted b, engine null"] | null,
-      "invariants": "all pass" | "fail: <name>, <widget>",
-      "confidence": <0-100 integer>,
-      "proposal": [["a", null, "b"], ...] | null
+      "ruleApplied": "swap",
+      "checks": {
+        "widgetsPreserved": true,
+        "colSpansPreserved": true,
+        "sourceAtExpectedPosition": true,
+        "noOpJustified": null
+      },
+      "engineCorrect": true,
+      "confidence": 95,
+      "reasoning": "swap a,b: rule preserves widgets and colSpans; engine result matches expected swap.",
+      "proposal": null
     }
   ]
 }
-
-Grids use lowercase widget IDs and \`null\` for empty cells. Every row padded to exactly \`maxColumns\` entries.
 `);
 
   return sections.join("\n");

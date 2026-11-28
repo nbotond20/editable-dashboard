@@ -417,6 +417,27 @@ function renderCard(s, expanded) {
           ${step?.aiProposed ? grid(step.aiProposed, s.maxColumns, {}, s.widgetHeights) : '<div style="color:#444;font-size:12px;padding-top:8px">No alternative proposed</div>'}
         </div>
       </div>
+      ${s.oracleResult ? `
+        <div class="oracle-row" style="padding: 12px 18px; border-top: 1px solid #1a1a1a; background: #0a0a0a;">
+          <strong style="color: #888;">Oracle:</strong>
+          ${s.oracleResult.map((r, i) => `
+            <div style="margin-top: 4px; font-family: monospace; font-size: 12px;">
+              <span style="color: ${r.verdict === 'match' || r.verdict === 'noop-correct' ? '#22c55e' : r.verdict === 'ambiguous' ? '#888' : '#ef4444'};">
+                step ${i}: ${escHtml(r.verdict)}
+              </span>
+              &mdash; ${escHtml(r.reason)}
+              ${r.diff && r.diff.length ? `<br><span style="color: #ef4444;">diff: ${escHtml(r.diff.slice(0, 3).join('; '))}</span>` : ''}
+            </div>
+          `).join('')}
+        </div>
+      ` : ''}
+      ${s.llmTriage && s.llmTriage[0] ? `
+        <div class="triage-row" style="padding: 12px 18px; border-top: 1px solid #1a1a1a;">
+          <strong style="color: #888;">Triage:</strong>
+          <span style="color: ${s.llmTriage[0].answer === 'yes' ? '#22c55e' : s.llmTriage[0].answer === 'no' ? '#ef4444' : '#888'};">${escHtml(s.llmTriage[0].answer)}</span>
+          &mdash; ${escHtml(s.llmTriage[0].rationale)}
+        </div>
+      ` : ''}
       ${s.aiReasoning ? `<div class="ai-reasoning"><details><summary>AI Reasoning</summary><p style="margin-top:8px">${escHtml(s.aiReasoning)}</p></details></div>` : ''}
       <div class="verdict-row">
         <button class="verdict-btn ${s.status==='pass'?'selected-pass':''}" onclick="event.stopPropagation();vote('${hash}','pass')">Verified</button>
